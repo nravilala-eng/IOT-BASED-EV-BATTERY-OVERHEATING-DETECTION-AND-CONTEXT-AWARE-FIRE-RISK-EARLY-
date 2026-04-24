@@ -1,0 +1,141 @@
+#include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <UniversalTelegramBot.h>
+#include <ArduinoJson.h>
+#include <DHT.h>
+
+// ===== WIFI DETAILS =====
+const char* ssid = "Nani";
+const char* password = "nani1234";
+
+// ===== TELEGRAM DETAILS =====
+#define BOTtoken "8670232127:AAFj1BHOtIkseF3tLalbCNoPudaBP0LoUOU"
+#define CHAT_ID "5563744243"
+
+WiFiClientSecure client;
+UniversalTelegramBot bot(BOTtoken, client);
+
+// ===== PIN DEFINITIONS =====
+#define DHT_PIN 4
+#define DHTTYPE DHT22
+
+#define MQ2_PIN 35
+#define LDR_PIN 34
+#define FLAME_PIN 14
+
+#define BUTTON1_PIN 12
+#define BUTTON2_PIN 13
+
+#define LED_PIN 5
+#define BUZZER_PIN 18
+
+DHT dht(DHT_PIN, DHTTYPE);
+
+// ===== VARIABLES =====
+float temperature;
+float humidity;
+int gasValue;
+int ldrValue;
+int flameValue;
+
+bool alert = false;
+bool messageSent = false;   // 🔥 prevent spam
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(FLAME_PIN, INPUT);
+  pinMode(BUTTON1_PIN, INPUT_PULLUP);
+  pinMode(BUTTON2_PIN, INPUT_PULLUP);
+
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+
+  dht.begin();
+
+  // ===== WIFI CONNECT =====
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.println("\nConnected!");
+  client.setInsecure();
+
+  bot.sendMessage(CHAT_ID, "🔥 ESP32 Fire Alert System Started", "");
+}
+
+void loop() {
+
+  // ===== READ SENSORS =====
+  temperature = dht.readTemperature();
+  humidity = dht.readHumidity();
+  gasValue = analogRead(MQ2_PIN);
+  ldrValue = analogRead(LDR_PIN);
+  flameValue = digitalRead(FLAME_PIN);
+
+  // ===== PRINT DATA =====
+  Serial.println("\n========== SENSOR DATA ==========");
+
+  Serial.print("Temperature: "); Serial.println(temperature);
+  Serial.print("Gas: "); Serial.println(gasValue);
+  Serial.print("Light: "); Serial.println(ldrValue);
+
+  Serial.print("Flame: ");
+  if (flameValue == LOW)
+    Serial.println("🔥 DETECTED");
+  else
+    Serial.println("No Fire");
+
+  Serial.println("=================================");
+
+  // ===== RESET =====
+  if (digitalRead(BUTTON1_PIN) == LOW) {
+    Serial.println("Reset Pressed");
+    digitalWrite(LED_PIN, LOW);
+    digitalWrite(BUZZER_PIN, LOW);
+    alert = false;
+    messageSent = false;
+    delay(500);
+  }
+
+  // ===== LOGIC =====
+  alert = false;
+
+  if (temperature > 40) {
+    Serial.println("🔥 High Temperature!");
+    alert = true;
+  }
+
+  if (gasValue > 1500) {
+    Serial.println("🌫️ Gas Detected!");
+    alert = true;
+  }
+
+  if (flameValue == LOW) {
+    Serial.println("🔥 Flame Detected!");
+    alert = true;
+  }
+
+  // ===== ALERT ACTION =====
+  if (alert) {
+    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+
+    // 📱 TELEGRAM MESSAGE (ONLY ONCE)
+    if (!messageSent) {
+      bot.sendMessage(CHAT_ID, "🚨 FIRE ALERT!\n🔥 Fire detected in system!", "");
+      messageSent = true;
+    }
+
+  } else {
+    digitalWrite(LED_PIN, LOW);
+    digitalWrite(BUZZER_PIN, LOW);
+    messageSent = false;
+  }
+
+  delay(2000);
+}
